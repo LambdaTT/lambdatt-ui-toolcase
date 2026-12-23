@@ -913,7 +913,10 @@ function setParams() {
       !!filterConfig?.modifierFn && typeof filterConfig?.modifierFn === 'function'
         ? filterConfig?.modifierFn(filterParams.value[k])
         : filterParams.value[k]
-    if (value == null) continue
+    // Ignora filtros inativos — mesma regra de activeFiltersCount/getStaticResponse.
+    // Selects (sempre Multiple) emitem [] no mount e inputs emitem '' ao limpar; sem isto esses
+    // vazios virariam params no request do servidor (ex.: col=''), zerando a listagem sem filtro.
+    if (value == null || value === '' || (Array.isArray(value) && value.length === 0)) continue
 
     if (filterConfig?.type == 'text') filters[k] = `$lkof|${value}`
     else if (filterConfig?.type == 'daterangepicker')
