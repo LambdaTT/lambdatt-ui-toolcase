@@ -6,7 +6,7 @@
     <form autocorrect="off" autocapitalize="on" autocomplete="off" spellcheck="off">
       <q-editor dense toolbar-bg="grey-2"
         :disable="disable" :readonly="readonly" :placeholder="placeholder" v-model="value"
-        :class="`full-width ${Error ? 'error' : ''}`" @focus="() => $emit('focus')"
+        :class="`full-width ${props.Error ? 'error' : ''}`" @focus="() => $emit('focus')"
         :toolbar="[
           ['undo', 'redo', 'print'],
           [
