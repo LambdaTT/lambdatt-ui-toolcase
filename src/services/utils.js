@@ -186,7 +186,7 @@ export default {
     // backend ({ error: true, ... }) caía no ramo `data.error` e a mensagem virava o BOOLEANO `true`
     // — o Notify então renderizava uma notificação SEM texto ("erro sem mensagem"). Agora, campos
     // não-string (como `error: true`) são ignorados e cai-se no texto padrão legível.
-    const data = error?.response?.data;
+    const data = error?.data ?? error?.response?.data;
     if (data && typeof data === "object") {
       const userMsg =
         (data.accessible || data.userReadable) && typeof data.message === "string" ? data.message : null;
