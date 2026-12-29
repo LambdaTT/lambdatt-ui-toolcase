@@ -1355,9 +1355,16 @@ function itemHasChildren(item) {
 onMounted(async () => {
   // Set columns:
   columns.value = [...props.Columns]
-  visibleColumns.value =
-    JSON.parse(localStorage.getItem(`Datatable.${sluggedName.value}.visibleColumns`)) ??
-    props.Columns.map((clm) => clm.field)
+  // Reconcilia a seleção de colunas persistida (localStorage) com as Columns ATUAIS: descarta fields
+  // que não existem mais (ex.: colunas renomeadas numa mudança de StaticData→DataURL) — sem isto, uma
+  // seleção salva só com fields órfãos esconde TODAS as colunas (tabela "quebrada"/vazia). Se nada
+  // sobrar válido, mostra todas.
+  const allColumnFields = props.Columns.map((clm) => clm.field)
+  const persistedVisible = JSON.parse(localStorage.getItem(`Datatable.${sluggedName.value}.visibleColumns`))
+  const reconciledVisible = Array.isArray(persistedVisible)
+    ? persistedVisible.filter((field) => allColumnFields.includes(field))
+    : null
+  visibleColumns.value = reconciledVisible && reconciledVisible.length ? reconciledVisible : allColumnFields
 
   // Set Actions:
   if (props.RowActions && props.RowActions?.length > 0)
