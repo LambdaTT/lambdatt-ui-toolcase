@@ -29,6 +29,24 @@
 
     <!-- Content -->
     <div v-show="!showLoader && !error && data && data.length > 0">
+      <!-- Toggle "mostrar/esconder legenda": ícone e rótulo refletem o próximo estado. -->
+      <div class="row justify-end items-center q-mb-xs">
+        <q-btn
+          flat
+          dense
+          no-caps
+          size="sm"
+          color="grey-7"
+          :icon="legendVisible ? 'fas fa-eye-slash' : 'fas fa-eye'"
+          :label="legendVisible ? 'Esconder legenda' : 'Mostrar legenda'"
+          @click="toggleLegend"
+        >
+          <q-tooltip>
+            {{ legendVisible ? "Esconder a legenda do gráfico" : "Mostrar a legenda do gráfico" }}
+          </q-tooltip>
+        </q-btn>
+      </div>
+
       <div class="text-center" :style="{ width: Size, height: height }">
         <canvas ref="canvas"></canvas>
       </div>
@@ -59,6 +77,12 @@ defineOptions({ name: "ui-charts-pie" });
 const props = defineProps({
   ShowLegend: { type: Boolean, default: false },
   ShowPercentage: { type: Boolean, default: false },
+  // Formatação opcional do VALOR exibido no tooltip — (value) => string. Ex.: valores monetários
+  // passam um formatador BRL ("R$ 1.234,56"). Ausente ⇒ o valor cru. Espelha o formatTooltip das séries.
+  FormatValue: { type: Function, default: null },
+  // Chave de persistência do toggle de legenda no localStorage (como no DataTable). Sem Name, cai
+  // para o DataURL (único por gráfico no uso atual); sem ambos, o toggle funciona mas não persiste.
+  Name: { type: String, default: "" },
   BeforeLoad: Function,
   OnLoaded: Function,
   Size: { type: String, default: () => "100%" },
@@ -88,6 +112,37 @@ const getService =
 
 const canvas = ref(null);
 let chartElement = null;
+
+// Visibilidade da legenda, controlada pelo toggle local e PERSISTIDA no localStorage (como o DataTable
+// persiste suas opções). A preferência salva tem prioridade; na ausência dela, herda a prop ShowLegend,
+// preservando o comportamento de quem já consome o componente.
+const legendStorageKey = (() => {
+  const seed = props.Name || props.DataURL;
+  return seed ? `Chart.${slugify(seed)}.legendVisible` : null;
+})();
+
+const persistedLegend = readPersistedLegend();
+const legendVisible = ref(
+  typeof persistedLegend === "boolean" ? persistedLegend : props.ShowLegend,
+);
+
+function slugify(seed) {
+  return String(seed)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function readPersistedLegend() {
+  if (!legendStorageKey) return null;
+  try {
+    const raw = localStorage.getItem(legendStorageKey);
+    return raw === null ? null : JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
 const data = ref([]);
 const loading = ref(false);
 const showLoader = ref(false);
@@ -215,7 +270,7 @@ function buildBaseOptions() {
     maintainAspectRatio: false,
     animation: { duration: 400 },
     plugins: {
-      legend: { display: props.ShowLegend },
+      legend: { display: legendVisible.value },
       // v4: callbacks de tooltip recebem (context)
       tooltip: {
         callbacks: {
@@ -226,15 +281,38 @@ function buildBaseOptions() {
             const pct =
               total > 0 ? ((value / total) * 100).toFixed(2) + "%" : "0%";
             const labelText = context.label || "";
+            const shown = props.FormatValue ? props.FormatValue(value) : value;
             if (props.ShowPercentage) {
-              return `${labelText}: ${value} (${pct})`;
+              return `${labelText}: ${shown} (${pct})`;
             }
-            return `${labelText}: ${value}`;
+            return `${labelText}: ${shown}`;
           },
         },
       },
     },
   };
+}
+
+// Alterna a legenda e aplica no chart vivo (sem recarregar dados). O rótulo/ícone do botão já
+// refletem o próximo estado via `legendVisible` no template.
+function toggleLegend() {
+  legendVisible.value = !legendVisible.value;
+  if (legendStorageKey) {
+    try {
+      localStorage.setItem(legendStorageKey, JSON.stringify(legendVisible.value));
+    } catch {
+      // localStorage indisponível (modo privado/quota) — o toggle ainda funciona em memória.
+    }
+  }
+  applyLegendVisibility();
+}
+
+function applyLegendVisibility() {
+  if (!chartElement) return;
+  const plugins = (chartElement.options.plugins ??= {});
+  const legend = (plugins.legend ??= {});
+  legend.display = legendVisible.value;
+  chartElement.update("none");
 }
 
 // Cor estável por rótulo (evita "piscar" a cada update)

@@ -29,19 +29,36 @@
     </div>
 
     <!-- Content -->
-    <div
-      v-show="!showLoader && !error && data && data.length > 0"
-      class="chart-scroll"
-    >
-      <div
-        :style="{
-          minHeight: '100%',
-          minWidth: '100%',
-          width: dynamicWidth,
-          height: dynamicHeight,
-        }"
-      >
-        <canvas ref="canvas"></canvas>
+    <div v-show="!showLoader && !error && data && data.length > 0">
+      <!-- Toggle "mostrar/esconder legenda": ícone e rótulo refletem o próximo estado. -->
+      <div class="row justify-end items-center q-mb-xs">
+        <q-btn
+          flat
+          dense
+          no-caps
+          size="sm"
+          color="grey-7"
+          :icon="legendVisible ? 'fas fa-eye-slash' : 'fas fa-eye'"
+          :label="legendVisible ? 'Esconder legenda' : 'Mostrar legenda'"
+          @click="toggleLegend"
+        >
+          <q-tooltip>
+            {{ legendVisible ? "Esconder a legenda do gráfico" : "Mostrar a legenda do gráfico" }}
+          </q-tooltip>
+        </q-btn>
+      </div>
+
+      <div class="chart-scroll">
+        <div
+          :style="{
+            minHeight: '100%',
+            minWidth: '100%',
+            width: dynamicWidth,
+            height: dynamicHeight,
+          }"
+        >
+          <canvas ref="canvas"></canvas>
+        </div>
       </div>
     </div>
   </div>
@@ -72,6 +89,9 @@ const props = defineProps({
   OnLoaded: Function,
   Height: { type: String, default: () => "100%" },
   Width: { type: String, default: () => "100%" },
+  // Chave de persistência do toggle de legenda no localStorage (como no DataTable). Sem Name, cai
+  // para o DataURL (único por gráfico no uso atual); sem ambos, o toggle funciona mas não persiste.
+  Name: { type: String, default: "" },
   ChartType: { type: String, default: () => "line" }, // 'line' | 'bar' | etc
   // Optional when `Data` is provided (local/mock mode, no HTTP).
   DataURL: { type: String, required: false, default: "" },
@@ -118,6 +138,36 @@ const getService =
 const vTypes = ["column"];
 const hTypes = ["line", "bar", "area"];
 let chartElement = null;
+
+// Visibilidade da legenda, controlada pelo toggle local e PERSISTIDA no localStorage (como o DataTable
+// persiste suas opções). A preferência salva tem prioridade; na ausência dela, herda Configs.hideLegend
+// (padrão: legenda visível), preservando o comportamento de quem já consome o componente.
+const legendStorageKey = (() => {
+  const seed = props.Name || props.DataURL;
+  return seed ? `Chart.${slugify(seed)}.legendVisible` : null;
+})();
+
+const persistedLegend = readPersistedLegend();
+const legendVisible = ref(
+  typeof persistedLegend === "boolean" ? persistedLegend : !props.Configs?.hideLegend,
+);
+
+function slugify(seed) {
+  return String(seed)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function readPersistedLegend() {
+  if (!legendStorageKey) return null;
+  try {
+    const raw = localStorage.getItem(legendStorageKey);
+    return raw === null ? null : JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
 const data = ref([]);
 const loading = ref(false);
 const showLoader = ref(false);
@@ -304,7 +354,7 @@ function buildBaseOptions() {
     indexAxis,
     animation: props.UseAnimation ? { duration: 400 } : false,
     plugins: {
-      legend: { display: !props.Configs.hideLegend },
+      legend: { display: legendVisible.value },
       tooltip: {
         mode: "index",
         intersect: false,
@@ -347,6 +397,28 @@ function buildBaseOptions() {
         : {}),
     },
   };
+}
+
+// Alterna a legenda e aplica no chart vivo (sem recarregar dados). O rótulo/ícone do botão já
+// refletem o próximo estado via `legendVisible` no template.
+function toggleLegend() {
+  legendVisible.value = !legendVisible.value;
+  if (legendStorageKey) {
+    try {
+      localStorage.setItem(legendStorageKey, JSON.stringify(legendVisible.value));
+    } catch {
+      // localStorage indisponível (modo privado/quota) — o toggle ainda funciona em memória.
+    }
+  }
+  applyLegendVisibility();
+}
+
+function applyLegendVisibility() {
+  if (!chartElement) return;
+  const plugins = (chartElement.options.plugins ??= {});
+  const legend = (plugins.legend ??= {});
+  legend.display = legendVisible.value;
+  chartElement.update(props.UseAnimation ? undefined : "none");
 }
 
 function makePlainDatasetFromSpec(spec) {
